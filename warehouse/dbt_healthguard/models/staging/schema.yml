@@ -1,40 +1,101 @@
 version: 2
 
 models:
-  - name: stg_hospital_encounters
-    description: "Cleaned and cast hospital encounter records from Bronze"
+  - name: stg_patient
+    description: "Staged patient demographics from Synthea FHIR R4 bundles"
     columns:
       - name: patient_id
-        description: "Primary key patient identifier"
+        description: "Source-scoped patient identifier (SYNTHEA_FHIR:<native_id>)"
         tests:
-          - not_null
           - unique
+          - not_null
       - name: gender
-        description: "Standardized biological sex"
+        description: "Administrative gender"
         tests:
-          - not_null
           - accepted_values:
-              values: ['Male', 'Female', 'Other']
-      - name: cost
-        description: "Billed financial cost"
+              values: ['male', 'female', 'other', 'unknown']
+      - name: birth_date
+        description: "Patient date of birth"
         tests:
           - not_null
-      - name: readmission_flag
-        description: "Binary readmission indicator (0 = No, 1 = Yes)"
-        tests:
-          - not_null
-          - accepted_values:
-              values: [0, 1]
-
-  - name: stg_fhir_patients
-    description: "Standardized Synthea FHIR patient demographics"
-    columns:
-      - name: patient_id
-        description: "Source-scoped patient identifier"
-        tests:
-          - not_null
-          - unique
       - name: source_system
-        description: "Originating ingestion system tag"
+        description: "Source system identifier"
+        tests:
+          - not_null
+
+  - name: stg_encounter
+    description: "Staged FHIR Encounter resources from Synthea bundles"
+    columns:
+      - name: encounter_id
+        description: "Source-scoped encounter identifier"
+        tests:
+          - unique
+          - not_null
+      - name: patient_id
+        description: "Reference to patient (FK to stg_patient)"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_patient')
+              field: patient_id
+      - name: status
+        description: "Encounter status"
+        tests:
+          - accepted_values:
+              values: ['planned', 'arrived', 'triaged', 'in-progress', 'onleave', 'finished', 'cancelled', 'entered-in-error', 'unknown']
+      - name: start_datetime
+        description: "Encounter start datetime"
+        tests:
+          - not_null
+
+  - name: stg_condition
+    description: "Staged FHIR Condition resources from Synthea bundles"
+    columns:
+      - name: condition_id
+        description: "Source-scoped condition identifier"
+        tests:
+          - unique
+          - not_null
+      - name: patient_id
+        description: "Reference to patient (FK to stg_patient)"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_patient')
+              field: patient_id
+      - name: code
+        description: "Condition code (SNOMED CT, ICD-10)"
+        tests:
+          - not_null
+      - name: clinical_status
+        description: "Clinical status (active, recurrence, remission, resolved)"
+      - name: onset_datetime
+        description: "Condition onset datetime"
+
+  - name: stg_observation
+    description: "Staged FHIR Observation resources (vitals, labs) from Synthea bundles"
+    columns:
+      - name: observation_id
+        description: "Source-scoped observation identifier"
+        tests:
+          - unique
+          - not_null
+      - name: patient_id
+        description: "Reference to patient (FK to stg_patient)"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_patient')
+              field: patient_id
+      - name: code
+        description: "Observation code (LOINC)"
+        tests:
+          - not_null
+      - name: value
+        description: "Numeric observation value (vitals, labs)"
+      - name: unit
+        description: "Unit of measure (UCUM)"
+      - name: effective_datetime
+        description: "Observation effective datetime"
         tests:
           - not_null

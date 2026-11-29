@@ -11,3 +11,9 @@ sources:
     tables:
       - name: bronze_patients
         description: "Raw bronze patient demographics from FHIR bundle"
+      - name: bronze_encounters
+        description: "Raw bronze FHIR Encounter resources from Synthea bundles"
+      - name: bronze_conditions
+        description: "Raw bronze FHIR Condition resources from Synthea bundles"
+      - name: bronze_observations
+        description: "Raw bronze FHIR Observation resources from Synthea bundles"

@@ -3,9 +3,9 @@ healthguard_duckdb:
   outputs:
     dev:
       type: duckdb
-      path: "warehouse/healthguard_warehouse.db"
+      path: "C:/Users/user/portfolio-roadmaps/repos/HealthGuard-AI/warehouse/healthguard_warehouse.duckdb"
       threads: 4
     prod:
       type: duckdb
-      path: "warehouse/healthguard_warehouse.db"
+      path: "C:/Users/user/portfolio-roadmaps/repos/HealthGuard-AI/warehouse/healthguard_warehouse.duckdb"
       threads: 8

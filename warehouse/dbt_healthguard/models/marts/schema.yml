@@ -1,52 +1,91 @@
 version: 2
 
 models:
-  - name: fct_hospital_admissions
-    description: "Incremental admissions fact table with financial and clinical outcome indicators"
+  - name: mart_patient_summary
+    description: "Patient-level summary: demographics, encounter counts, condition counts, observation counts"
     columns:
       - name: patient_id
-        description: "Primary key patient identifier"
+        description: "Primary key - one row per patient"
         tests:
-          - not_null
           - unique
-      - name: readmission_flag
-        description: "Readmission status"
+          - not_null
+      - name: age
+        description: "Patient age at mart update"
         tests:
           - not_null
-          - accepted_values:
-              values: [0, 1]
-      - name: outcome
-        description: "Clinical outcome category with referential integrity back to staging"
-        tests:
-          - not_null
-          - relationships:
-              to: ref('stg_hospital_encounters')
-              field: outcome
-
-  - name: dim_patient_demographics
-    description: "Patient demographic dimension table"
-    columns:
-      - name: patient_id
-        description: "Unique patient identifier"
-        tests:
-          - not_null
-          - unique
       - name: age_band
-        description: "Categorical age band"
+        description: "Age group: 0-17, 18-34, 35-49, 50-64, 65-79, 80+"
+        tests:
+          - accepted_values:
+              values: ['0-17', '18-34', '35-49', '50-64', '65-79', '80+']
+      - name: gender
+        description: "Patient gender"
+        tests:
+          - accepted_values:
+              values: ['male', 'female', 'other', 'unknown']
+      - name: total_encounters
+        description: "Total encounters across all classes"
         tests:
           - not_null
+      - name: total_conditions
+        description: "Total distinct conditions"
+        tests:
+          - not_null
+      - name: total_observations
+        description: "Total observations (vitals, labs)"
+        tests:
+          - not_null
+      - name: first_encounter_date
+        description: "Date of first encounter"
+      - name: last_encounter_date
+        description: "Date of most recent encounter"
 
-  - name: fct_readmission_analysis
-    description: "Aggregated condition risk tiers based on historical readmission rates"
+  - name: mart_encounter_utilization
+    description: "Daily encounter utilization by class (inpatient, outpatient, emergency, etc.)"
     columns:
-      - name: condition
-        description: "Clinical condition identifier"
+      - name: service_date
+        description: "Date of encounter service"
         tests:
           - not_null
-          - unique
-      - name: risk_tier
-        description: "Calculated risk categorization tier"
+      - name: encounter_class
+        description: "Encounter class: inpatient, outpatient, emergency, home_health, other"
         tests:
           - not_null
           - accepted_values:
-              values: ['HIGH_RISK', 'MODERATE_RISK', 'LOW_RISK']
+              values: ['inpatient', 'outpatient', 'emergency', 'home_health', 'other']
+      - name: encounter_count
+        description: "Number of encounters on this date/class"
+        tests:
+          - not_null
+      - name: distinct_patients
+        description: "Number of unique patients"
+        tests:
+          - not_null
+      - name: avg_length_minutes
+        description: "Average length of stay in minutes"
+
+  - name: mart_observation_trends
+    description: "Daily observation trends by LOINC code and unit (vitals, labs)"
+    columns:
+      - name: obs_date
+        description: "Observation date"
+        tests:
+          - not_null
+      - name: code
+        description: "LOINC code for observation"
+        tests:
+          - not_null
+      - name: unit
+        description: "Unit of measure (UCUM)"
+        tests:
+          - not_null
+      - name: obs_count
+        description: "Number of observations on this date/code/unit"
+        tests:
+          - not_null
+      - name: avg_value
+        description: "Average observation value"
+      - name: min_value
+        description: "Minimum observation value"
+      - name: max_value
+        description: "Maximum observation value"
