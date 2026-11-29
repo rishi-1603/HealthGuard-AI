@@ -54,8 +54,8 @@ def duckdb_con() -> duckdb.DuckDBPyConnection:
         (3, '2026-03-01', 'hospital_data.csv', 'hash1', 103, 29, 'Female', 'Asthma', 'Nebulization', 800.0, 2, 'No', 'Recovered', 9),
         (4, '2026-03-01', 'hospital_data.csv', 'hash1', 104, 72, 'Male', 'Diabetes', 'Insulin Therapy', 2100.0, 5, 'Yes', 'Critical', 5);
     """)
-
-    # Create raw bronze fhir patients table for source('raw_fhir', 'bronze_patients')
+    
+    # Create raw bronze FHIR tables for source('raw_fhir', ...)
     con.execute("""
         CREATE SCHEMA IF NOT EXISTS raw_fhir;
         CREATE TABLE raw_fhir.bronze_patients (
@@ -65,13 +65,109 @@ def duckdb_con() -> duckdb.DuckDBPyConnection:
             birth_date VARCHAR,
             region VARCHAR,
             insurance VARCHAR,
-            source_system VARCHAR
+            source_system VARCHAR,
+            batch_id VARCHAR,
+            source_line INTEGER,
+            resource_type VARCHAR,
+            resource_id VARCHAR,
+            resource_version VARCHAR,
+            source_last_updated VARCHAR,
+            ingested_at VARCHAR,
+            raw_payload VARCHAR,
+            parse_status VARCHAR
         );
         INSERT INTO raw_fhir.bronze_patients VALUES
-        ('SYNTHEA_FHIR:P001', 'P001', 'female', '1980-05-12', 'Northeast', 'Medicare', 'SYNTHEA_FHIR'),
-        ('SYNTHEA_FHIR:P002', 'P002', 'male', '1955-11-23', 'Midwest', 'Medicaid', 'SYNTHEA_FHIR');
-    """)
-
+        ('SYNTHEA_FHIR:P001', 'P001', 'female', '1980-05-12', 'Northeast', 'Medicare', 'SYNTHEA_FHIR', 'batch1', 1, 'Patient', 'P001', '1', '2026-03-01', '2026-03-01T10:00:00', '{}', 'VALID'),
+        ('SYNTHEA_FHIR:P002', 'P002', 'male', '1955-11-23', 'Midwest', 'Medicaid', 'SYNTHEA_FHIR', 'batch1', 2, 'Patient', 'P002', '1', '2026-03-01', '2026-03-01T10:00:00', '{}', 'VALID');
+    """);
+    
+    con.execute("""
+        CREATE TABLE raw_fhir.bronze_encounters (
+            encounter_id VARCHAR,
+            status VARCHAR,
+            class_code VARCHAR,
+            class_display VARCHAR,
+            subject_patient_id VARCHAR,
+            period_start VARCHAR,
+            period_end VARCHAR,
+            service_type_code VARCHAR,
+            priority_code VARCHAR,
+            location_id VARCHAR,
+            service_provider_id VARCHAR,
+            source_system VARCHAR,
+            batch_id VARCHAR,
+            source_line INTEGER,
+            resource_type VARCHAR,
+            resource_id VARCHAR,
+            resource_version VARCHAR,
+            source_last_updated VARCHAR,
+            ingested_at VARCHAR,
+            raw_payload VARCHAR,
+            parse_status VARCHAR
+        );
+        INSERT INTO raw_fhir.bronze_encounters VALUES
+        ('SYNTHEA_FHIR:E001', 'finished', 'IMP', 'inpatient', 'SYNTHEA_FHIR:P001', '2026-03-01T08:00:00', '2026-03-01T12:00:00', 'IP', '1', 'L001', 'SP001', 'SYNTHEA_FHIR', 'batch1', 1, 'Encounter', 'E001', '1', '2026-03-01', '2026-03-01T10:00:00', '{}', 'VALID'),
+        ('SYNTHEA_FHIR:E002', 'finished', 'AMB', 'outpatient', 'SYNTHEA_FHIR:P001', '2026-03-02T09:00:00', '2026-03-02T10:00:00', 'AMB', '2', 'L001', 'SP001', 'SYNTHEA_FHIR', 'batch1', 2, 'Encounter', 'E002', '1', '2026-03-02', '2026-03-02T10:00:00', '{}', 'VALID');
+    """);
+    
+    con.execute("""
+        CREATE TABLE raw_fhir.bronze_conditions (
+            condition_id VARCHAR,
+            clinical_status_code VARCHAR,
+            verification_status_code VARCHAR,
+            category_code VARCHAR,
+            code_code VARCHAR,
+            code_display VARCHAR,
+            subject_patient_id VARCHAR,
+            encounter_id VARCHAR,
+            onset_datetime VARCHAR,
+            abatement_datetime VARCHAR,
+            recorded_date VARCHAR,
+            source_system VARCHAR,
+            batch_id VARCHAR,
+            source_line INTEGER,
+            resource_type VARCHAR,
+            resource_id VARCHAR,
+            resource_version VARCHAR,
+            source_last_updated VARCHAR,
+            ingested_at VARCHAR,
+            raw_payload VARCHAR,
+            parse_status VARCHAR
+        );
+        INSERT INTO raw_fhir.bronze_conditions VALUES
+        ('SYNTHEA_FHIR:C001', 'active', 'confirmed', 'problem', 'E11.9', 'Type 2 diabetes', 'SYNTHEA_FHIR:P001', 'SYNTHEA_FHIR:E001', '2026-01-15', NULL, '2026-01-15', 'SYNTHEA_FHIR', 'batch1', 1, 'Condition', 'C001', '1', '2026-01-15', '2026-01-15T10:00:00', '{}', 'VALID'),
+        ('SYNTHEA_FHIR:C002', 'active', 'confirmed', 'problem', 'I50.9', 'Heart failure', 'SYNTHEA_FHIR:P001', 'SYNTHEA_FHIR:E002', '2026-02-15', NULL, '2026-02-15', 'SYNTHEA_FHIR', 'batch1', 2, 'Condition', 'C002', '1', '2026-02-15', '2026-02-15T10:00:00', '{}', 'VALID');
+    """);
+    
+    con.execute("""
+        CREATE TABLE raw_fhir.bronze_observations (
+            observation_id VARCHAR,
+            status VARCHAR,
+            code_code VARCHAR,
+            code_display VARCHAR,
+            subject_patient_id VARCHAR,
+            encounter_id VARCHAR,
+            effective_datetime VARCHAR,
+            value_quantity_value DOUBLE,
+            value_quantity_unit VARCHAR,
+            value_quantity_system VARCHAR,
+            value_quantity_code VARCHAR,
+            source_system VARCHAR,
+            batch_id VARCHAR,
+            source_line INTEGER,
+            resource_type VARCHAR,
+            resource_id VARCHAR,
+            resource_version VARCHAR,
+            source_last_updated VARCHAR,
+            ingested_at VARCHAR,
+            raw_payload VARCHAR,
+            parse_status VARCHAR
+        );
+        INSERT INTO raw_fhir.bronze_observations VALUES
+        ('SYNTHEA_FHIR:O001', 'final', '8867-4', 'Heart rate', 'SYNTHEA_FHIR:P001', 'SYNTHEA_FHIR:E001', '2026-03-01T10:00:00', 72.0, 'beats/min', 'http://unitsofmeasure.org', '/min', 'SYNTHEA_FHIR', 'batch1', 1, 'Observation', 'O001', '1', '2026-03-01', '2026-03-01T10:00:00', '{}', 'VALID'),
+        ('SYNTHEA_FHIR:O002', 'final', '2345-7', 'Glucose', 'SYNTHEA_FHIR:P001', 'SYNTHEA_FHIR:E002', '2026-03-02T08:00:00', 95.0, 'mg/dL', 'http://unitsofmeasure.org', 'mg/dL', 'SYNTHEA_FHIR', 'batch1', 2, 'Observation', 'O002', '1', '2026-03-02', '2026-03-02T10:00:00', '{}', 'VALID');
+    """);
+    
     return con
 
 
@@ -168,10 +264,10 @@ class TestDbtSchemaTests:
         runner = DbtRunner(dbt_project_dir, con=duckdb_con)
         runner.run()
 
-        # Inject duplicate patient_id into bronze
+        # Inject duplicate row_id into bronze (duplicate _row_id=1)
         duckdb_con.execute("""
             INSERT INTO raw_hospital.bronze_encounters VALUES
-            (5, '2026-03-01', 'dup.csv', 'hash2', 101, 45, 'Male', 'Diabetes', 'Insulin', 1500.0, 4, 'No', 'Recovered', 8);
+            (1, '2026-03-01', 'dup.csv', 'hash2', 999, 99, 'Male', 'Test', 'Test', 999.0, 99, 'No', 'Recovered', 99);
         """)
         # Re-run staging
         runner.run(models=["stg_hospital_encounters"])

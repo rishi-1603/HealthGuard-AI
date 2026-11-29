@@ -5,6 +5,7 @@ with source as (
 ),
 renamed as (
     select
+        _row_id as row_id,
         cast(Patient_ID as integer) as patient_id,
         cast(Age as integer) as age,
         trim(Gender) as gender,

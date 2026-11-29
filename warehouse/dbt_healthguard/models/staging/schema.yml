@@ -99,3 +99,54 @@ models:
         description: "Observation effective datetime"
         tests:
           - not_null
+
+  - name: stg_hospital_encounters
+    description: "Staged hospital operational encounters from CSV"
+    columns:
+      - name: row_id
+        description: "Unique row identifier (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: patient_id
+        description: "Patient identifier (FK to stg_patient)"
+        tests:
+          - not_null
+      - name: age
+        description: "Patient age"
+        tests:
+          - not_null
+      - name: gender
+        description: "Patient gender"
+        tests:
+          - accepted_values:
+              values: ['Male', 'Female', 'Other']
+          - not_null
+      - name: condition
+        description: "Primary condition"
+        tests:
+          - not_null
+      - name: cost
+        description: "Encounter cost"
+        tests:
+          - not_null
+      - name: length_of_stay
+        description: "Length of stay in days"
+        tests:
+          - not_null
+      - name: readmission_flag
+        description: "Readmission indicator (0/1)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+      - name: outcome
+        description: "Encounter outcome"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Recovered', 'Stable', 'Critical', 'Deceased']
+      - name: satisfaction
+        description: "Patient satisfaction score (1-10)"
+        tests:
+          - not_null
