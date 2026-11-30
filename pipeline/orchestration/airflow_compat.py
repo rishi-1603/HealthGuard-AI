@@ -3,7 +3,7 @@ Airflow Compatibility Layer for HealthGuard 360.
 
 Provides standard Apache Airflow abstractions (DAG, BaseOperator, PythonOperator,
 EmptyOperator, BaseSensorOperator, FileSensor, ExternalTaskSensor) that conform
-to Airflow 2.x API. If apache-airflow is installed, aliases can defer to native;
+to Airflow 2.x/3.x API. If apache-airflow is installed, aliases can defer to native;
 otherwise, provides a clean, dependency-free, high-fidelity implementation.
 """
 from __future__ import annotations
@@ -15,6 +15,79 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 logger = logging.getLogger(__name__)
+
+
+class TaskGroup:
+    """Airflow TaskGroup abstraction for grouping tasks visually in the UI."""
+
+    def __init__(
+        self,
+        group_id: str,
+        dag: Optional[DAG] = None,
+        prefix_group_id: bool = True,
+        tooltip: str = "",
+        ui_color: str = "#e8f5e9",
+        ui_fgcolor: str = "#1b5e20",
+        **kwargs: Any,
+    ) -> None:
+        if not group_id or not isinstance(group_id, str):
+            raise ValueError("group_id must be a non-empty string")
+        self.group_id = group_id
+        self.dag = dag
+        self.prefix_group_id = prefix_group_id
+        self.tooltip = tooltip
+        self.ui_color = ui_color
+        self.ui_fgcolor = ui_fgcolor
+        self._tasks: Dict[str, BaseOperator] = {}
+
+        if dag is not None:
+            dag._task_groups = getattr(dag, "_task_groups", {})
+            dag._task_groups[group_id] = self
+
+    def add_task(self, task: BaseOperator) -> None:
+        if task.task_id in self._tasks and self._tasks[task.task_id] is not task:
+            raise ValueError(f"Duplicate task_id '{task.task_id}' in TaskGroup '{self.group_id}'")
+        self._tasks[task.task_id] = task
+
+    def __enter__(self) -> "TaskGroup":
+        _DAGContext.set_current_task_group(self)
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        _DAGContext.clear_current_task_group()
+
+    def __repr__(self) -> str:
+        return f"<TaskGroup(group_id={self.group_id}, tasks={len(self._tasks)})>"
+
+
+class _DAGContext:
+    """Thread-local context manager tracking the active DAG block."""
+    _current_dag: Optional[DAG] = None
+    _current_task_group: Optional[TaskGroup] = None
+
+    @classmethod
+    def set_current_dag(cls, dag: DAG) -> None:
+        cls._current_dag = dag
+
+    @classmethod
+    def clear_current_dag(cls) -> None:
+        cls._current_dag = None
+
+    @classmethod
+    def get_current_dag(cls) -> Optional[DAG]:
+        return cls._current_dag
+
+    @classmethod
+    def set_current_task_group(cls, task_group: TaskGroup) -> None:
+        cls._current_task_group = task_group
+
+    @classmethod
+    def clear_current_task_group(cls) -> None:
+        cls._current_task_group = None
+
+    @classmethod
+    def get_current_task_group(cls) -> Optional[TaskGroup]:
+        return cls._current_task_group
 
 
 class TaskState(str, Enum):
@@ -62,6 +135,12 @@ class BaseOperator:
     ) -> None:
         if not task_id or not isinstance(task_id, str):
             raise ValueError("task_id must be a non-empty string")
+        
+        # Auto-prefix task_id with TaskGroup group_id if in a TaskGroup context
+        current_tg = _DAGContext.get_current_task_group()
+        if current_tg is not None and current_tg.prefix_group_id:
+            task_id = f"{current_tg.group_id}.{task_id}"
+        
         self.task_id = task_id
         self.retries = retries
         self.retry_delay = (
@@ -80,6 +159,11 @@ class BaseOperator:
 
         if dag is not None:
             dag.add_task(self)
+
+        # Auto-register with current TaskGroup if in a TaskGroup context
+        current_tg = _DAGContext.get_current_task_group()
+        if current_tg is not None:
+            current_tg.add_task(self)
 
     @property
     def upstream_task_ids(self) -> Set[str]:
@@ -146,7 +230,7 @@ class BaseOperator:
 
 
 class EmptyOperator(BaseOperator):
-    """No-op operator (Airflow 2.x replacement for DummyOperator)."""
+    """No-op operator (Airflow 2.x/3.x replacement for DummyOperator)."""
 
     def execute(self, context: Dict[str, Any]) -> Any:
         return None
@@ -165,6 +249,7 @@ class PythonOperator(BaseOperator):
         python_callable: Callable[..., Any],
         op_kwargs: Optional[Dict[str, Any]] = None,
         op_args: Optional[List[Any]] = None,
+        provide_context: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init__(task_id=task_id, **kwargs)
@@ -173,6 +258,7 @@ class PythonOperator(BaseOperator):
         self.python_callable = python_callable
         self.op_kwargs = op_kwargs or {}
         self.op_args = op_args or []
+        self.provide_context = provide_context
 
     def execute(self, context: Dict[str, Any]) -> Any:
         merged_kwargs = {**context, **self.op_kwargs}
@@ -268,6 +354,8 @@ class DAG:
         max_active_runs: int = 1,
         tags: Optional[List[str]] = None,
         sla: Optional[timedelta] = None,
+        on_failure_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_success_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> None:
         if not dag_id or not isinstance(dag_id, str):
             raise ValueError("dag_id must be a non-empty string")
@@ -280,6 +368,8 @@ class DAG:
         self.max_active_runs = max_active_runs
         self.tags = list(tags or [])
         self.sla = sla
+        self.on_failure_callback = on_failure_callback
+        self.on_success_callback = on_success_callback
 
         self._tasks: Dict[str, BaseOperator] = {}
 
@@ -301,15 +391,29 @@ class DAG:
 
     @property
     def tasks(self) -> List[BaseOperator]:
-        return list(self._tasks.values())
+        """Return all tasks, including those in TaskGroups."""
+        tasks = list(self._tasks.values())
+        for tg in getattr(self, "_task_groups", {}).values():
+            tasks.extend(tg._tasks.values())
+        return tasks
 
     def get_task(self, task_id: str) -> BaseOperator:
-        if task_id not in self._tasks:
-            raise KeyError(f"Task '{task_id}' not found in DAG '{self.dag_id}'")
-        return self._tasks[task_id]
+        # First check direct tasks
+        if task_id in self._tasks:
+            return self._tasks[task_id]
+        # Then check TaskGroup tasks
+        for tg in getattr(self, "_task_groups", {}).values():
+            if task_id in tg._tasks:
+                return tg._tasks[task_id]
+        raise KeyError(f"Task '{task_id}' not found in DAG '{self.dag_id}'")
 
     def has_task(self, task_id: str) -> bool:
-        return task_id in self._tasks
+        if task_id in self._tasks:
+            return True
+        for tg in getattr(self, "_task_groups", {}).values():
+            if task_id in tg._tasks:
+                return True
+        return False
 
     def __enter__(self) -> "DAG":
         _DAGContext.set_current_dag(self)
@@ -325,6 +429,7 @@ class DAG:
 class _DAGContext:
     """Thread-local context manager tracking the active DAG block."""
     _current_dag: Optional[DAG] = None
+    _current_task_group: Optional["TaskGroup"] = None
 
     @classmethod
     def set_current_dag(cls, dag: DAG) -> None:
@@ -337,3 +442,47 @@ class _DAGContext:
     @classmethod
     def get_current_dag(cls) -> Optional[DAG]:
         return cls._current_dag
+
+    @classmethod
+    def set_current_task_group(cls, task_group: "TaskGroup") -> None:
+        cls._current_task_group = task_group
+
+    @classmethod
+    def clear_current_task_group(cls) -> None:
+        cls._current_task_group = None
+
+    @classmethod
+    def get_current_task_group(cls) -> Optional["TaskGroup"]:
+        return cls._current_task_group
+
+
+# Try to import real Airflow if available, otherwise use compat layer
+try:
+    from airflow import DAG as AirflowDAG
+    from airflow.operators.empty import EmptyOperator as AirflowEmptyOperator
+    from airflow.operators.python import PythonOperator as AirflowPythonOperator
+    from airflow.sensors.filesystem import FileSensor as AirflowFileSensor
+    from airflow.sensors.external_task import ExternalTaskSensor as AirflowExternalTaskSensor
+    from airflow.sensors.base import BaseSensorOperator as AirflowBaseSensorOperator
+    from airflow.operators.python import PythonOperator as AirflowPythonOperator
+    from airflow.models.baseoperator import BaseOperator as AirflowBaseOperator
+    from airflow.models.taskinstance import TaskInstance
+    from airflow.utils.context import Context
+    from airflow.utils.task_group import TaskGroup as AirflowTaskGroup
+
+    # Use real Airflow if available
+    DAG = AirflowDAG
+    EmptyOperator = AirflowEmptyOperator
+    PythonOperator = AirflowPythonOperator
+    BaseSensorOperator = AirflowBaseSensorOperator
+    FileSensor = AirflowFileSensor
+    ExternalTaskSensor = AirflowExternalTaskSensor
+    BaseOperator = AirflowBaseOperator
+    DummyOperator = AirflowEmptyOperator
+    TaskGroup = AirflowTaskGroup
+
+    AIRFLOW_AVAILABLE = True
+    logger.info("Using native Apache Airflow classes")
+except ImportError:
+    AIRFLOW_AVAILABLE = False
+    logger.info("Using compatibility layer (Airflow not installed)")
