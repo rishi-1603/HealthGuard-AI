@@ -1,6 +1,369 @@
 version: 2
 
 models:
+  # ============================================================
+  # DIMENSIONS (SCD Type 2)
+  # ============================================================
+  - name: dim_patient
+    description: "Patient dimension with SCD Type 2 tracking (demographics, address, contact changes over time)"
+    columns:
+      - name: patient_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: patient_id
+        description: "Natural key - source system patient identifier"
+        tests:
+          - not_null
+      - name: source_system
+        description: "Source system code"
+        tests:
+          - not_null
+      - name: birth_date
+        description: "Patient date of birth"
+        tests:
+          - not_null
+      - name: gender
+        description: "Patient gender"
+        tests:
+          - accepted_values:
+              values: ['male', 'female', 'other', 'unknown']
+      - name: valid_from
+        description: "SCD Type 2 validity start timestamp"
+        tests:
+          - not_null
+      - name: valid_to
+        description: "SCD Type 2 validity end timestamp (9999-12-31 for current)"
+        tests:
+          - not_null
+      - name: is_current
+        description: "Current record flag"
+        tests:
+          - accepted_values:
+              values: [true, false]
+
+  - name: dim_condition
+    description: "Condition dimension with SCD Type 2 tracking (ICD/SNOMED codes, category, severity)"
+    columns:
+      - name: condition_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: condition_id
+        description: "Natural key - condition identifier"
+        tests:
+          - not_null
+      - name: source_system
+        description: "Source system code"
+        tests:
+          - not_null
+      - name: code
+        description: "Condition code (ICD-10, SNOMED)"
+        tests:
+          - not_null
+      - name: code_system
+        description: "Code system (ICD-10-CM, SNOMED-CT)"
+      - name: display
+        description: "Human-readable condition name"
+      - name: category
+        description: "Condition category"
+      - name: severity
+        description: "Condition severity"
+      - name: valid_from
+        description: "SCD validity start"
+        tests:
+          - not_null
+      - name: valid_to
+        description: "SCD validity end"
+        tests:
+          - not_null
+      - name: is_current
+        description: "Current record flag"
+        tests:
+          - accepted_values:
+              values: [true, false]
+
+  - name: dim_facility
+    description: "Facility dimension with SCD Type 2 tracking (hospital, clinic, network changes)"
+    columns:
+      - name: facility_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: facility_id
+        description: "Natural key - facility identifier"
+        tests:
+          - not_null
+      - name: source_system
+        description: "Source system code"
+        tests:
+          - not_null
+      - name: name
+        description: "Facility name"
+      - name: facility_type
+        description: "Facility type (hospital, clinic, etc.)"
+      - name: network
+        description: "Healthcare network"
+      - name: valid_from
+        description: "SCD validity start"
+        tests:
+          - not_null
+      - name: valid_to
+        description: "SCD validity end"
+        tests:
+          - not_null
+      - name: is_current
+        description: "Current record flag"
+        tests:
+          - accepted_values:
+              values: [true, false]
+
+  - name: dim_date
+    description: "Date dimension (2020-2035) with fiscal, ISO, and holiday attributes"
+    columns:
+      - name: date_sk
+        description: "Surrogate key (YYYYMMDD integer)"
+        tests:
+          - unique
+          - not_null
+      - name: date_actual
+        description: "Actual date"
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: quarter
+        tests:
+          - not_null
+          - accepted_values:
+              values: [1, 2, 3, 4]
+      - name: month
+        tests:
+          - not_null
+          - accepted_values:
+              values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      - name: is_weekend
+        tests:
+          - accepted_values:
+              values: [true, false]
+
+  # ============================================================
+  # FACT TABLES
+  # ============================================================
+  - name: fact_encounter
+    description: "Encounter fact table - one row per encounter with cost, LOS, readmission measures"
+    columns:
+      - name: encounter_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: patient_sk
+        description: "FK to dim_patient"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_patient')
+              field: patient_sk
+      - name: facility_sk
+        description: "FK to dim_facility"
+        tests:
+          - relationships:
+              to: ref('dim_facility')
+              field: facility_sk
+      - name: admit_date_sk
+        description: "FK to dim_date (admit)"
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: discharge_date_sk
+        description: "FK to dim_date (discharge)"
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: encounter_id
+        description: "Natural key - encounter identifier"
+        tests:
+          - not_null
+      - name: class_code
+        description: "Encounter class code (IMP, AMB, EMER, etc.)"
+      - name: length_of_stay
+        description: "Length of stay in days"
+      - name: cost
+        description: "Encounter cost"
+      - name: readmission_flag
+        description: "Readmission within 30 days flag"
+        tests:
+          - accepted_values:
+              values: [0, 1, true, false]
+      - name: outcome
+        description: "Encounter outcome"
+
+  - name: fact_observation
+    description: "Observation fact table - one row per vital sign, lab result, or clinical observation"
+    columns:
+      - name: observation_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: patient_sk
+        description: "FK to dim_patient"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_patient')
+              field: patient_sk
+      - name: encounter_sk
+        description: "FK to fact_encounter"
+        tests:
+          - relationships:
+              to: ref('fact_encounter')
+              field: encounter_sk
+      - name: condition_sk
+        description: "FK to dim_condition"
+        tests:
+          - relationships:
+              to: ref('dim_condition')
+              field: condition_sk
+      - name: obs_date_sk
+        description: "FK to dim_date"
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: observation_id
+        description: "Natural key - observation identifier"
+        tests:
+          - not_null
+      - name: code
+        description: "LOINC code"
+        tests:
+          - not_null
+      - name: value_numeric
+        description: "Numeric observation value"
+      - name: unit
+        description: "UCUM unit of measure"
+      - name: interpretation_flag
+        description: "NORMAL/LOW/HIGH based on reference ranges"
+        tests:
+          - accepted_values:
+              values: ['NORMAL', 'LOW', 'HIGH']
+
+  - name: fact_pipeline_run
+    description: "Pipeline execution fact table - one row per pipeline run with performance metrics"
+    columns:
+      - name: pipeline_run_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: run_date_sk
+        description: "FK to dim_date (run date)"
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: run_id
+        description: "Airflow run ID"
+        tests:
+          - not_null
+      - name: batch_id
+        description: "Batch identifier"
+        tests:
+          - not_null
+      - name: pipeline_name
+        description: "Pipeline name"
+      - name: layer
+        description: "Medallion layer (bronze, silver, gold)"
+        tests:
+          - accepted_values:
+              values: ['bronze', 'silver', 'gold']
+      - name: status
+        description: "Run status"
+        tests:
+          - accepted_values:
+              values: ['success', 'failed', 'running', 'upstream_failed']
+      - name: duration_seconds
+        description: "Execution duration in seconds"
+      - name: records_processed
+        description: "Number of records processed"
+      - name: records_failed
+        description: "Number of records failed"
+      - name: data_quality_score
+        description: "Overall data quality score (0-100)"
+
+  - name: fact_data_quality
+    description: "Data quality fact table - one row per quality rule execution per batch"
+    columns:
+      - name: data_quality_sk
+        description: "Surrogate key (primary key)"
+        tests:
+          - unique
+          - not_null
+      - name: quality_date_sk
+        description: "FK to dim_date"
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: pipeline_run_sk
+        description: "FK to fact_pipeline_run"
+        tests:
+          - relationships:
+              to: ref('fact_pipeline_run')
+              field: pipeline_run_sk
+      - name: run_id
+        description: "Pipeline run ID"
+        tests:
+          - not_null
+      - name: batch_id
+        description: "Batch identifier"
+        tests:
+          - not_null
+      - name: rule_name
+        description: "Quality rule name"
+        tests:
+          - not_null
+      - name: rule_type
+        description: "Rule type (validity, completeness, uniqueness, referential)"
+      - name: layer
+        description: "Medallion layer"
+        tests:
+          - accepted_values:
+              values: ['bronze', 'silver', 'gold']
+      - name: resource_type
+        description: "FHIR resource type"
+      - name: total_records
+        description: "Total records evaluated"
+        tests:
+          - not_null
+      - name: passed_records
+        description: "Records passing the rule"
+        tests:
+          - not_null
+      - name: failed_records
+        description: "Records failing the rule"
+        tests:
+          - not_null
+      - name: quarantined_records
+        description: "Records sent to quarantine"
+        tests:
+          - not_null
+      - name: quality_score
+        description: "Quality score for this rule (0-100)"
+        tests:
+          - not_null
+
+  # ============================================================
+  # EXISTING MART TABLES (kept for backward compatibility)
+  # ============================================================
   - name: mart_patient_summary
     description: "Patient-level summary: demographics, encounter counts, condition counts, observation counts"
     columns:
@@ -35,10 +398,6 @@ models:
         description: "Total observations (vitals, labs)"
         tests:
           - not_null
-      - name: first_encounter_date
-        description: "Date of first encounter"
-      - name: last_encounter_date
-        description: "Date of most recent encounter"
 
   - name: mart_encounter_utilization
     description: "Daily encounter utilization by class (inpatient, outpatient, emergency, etc.)"
@@ -61,8 +420,6 @@ models:
         description: "Number of unique patients"
         tests:
           - not_null
-      - name: avg_length_minutes
-        description: "Average length of stay in minutes"
 
   - name: mart_observation_trends
     description: "Daily observation trends by LOINC code and unit (vitals, labs)"
@@ -83,9 +440,12 @@ models:
         description: "Number of observations on this date/code/unit"
         tests:
           - not_null
-      - name: avg_value
-        description: "Average observation value"
-      - name: min_value
-        description: "Minimum observation value"
-      - name: max_value
-        description: "Maximum observation value"
+
+  - name: dim_patient_demographics
+    description: "Legacy patient demographics dimension (deprecated - use dim_patient)"
+    columns:
+      - name: patient_id
+        description: "Primary key - one row per patient"
+        tests:
+          - unique
+          - not_null

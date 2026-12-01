@@ -6,6 +6,7 @@ sources:
     tables:
       - name: bronze_encounters
         description: "Raw immutable bronze encounters with metadata columns"
+
   - name: raw_fhir
     description: "Raw bronze Synthea FHIR R4 resources ingested from JSON bundles"
     tables:
@@ -17,3 +18,62 @@ sources:
         description: "Raw bronze FHIR Condition resources from Synthea bundles"
       - name: bronze_observations
         description: "Raw bronze FHIR Observation resources from Synthea bundles"
+
+  - name: audit
+    description: "Pipeline audit and data quality tracking tables (placeholder - not yet implemented)"
+    tables:
+      - name: pipeline_runs
+        description: "Pipeline execution audit log with timing and record counts"
+        columns:
+          - name: run_id
+            description: "Unique pipeline run identifier"
+          - name: batch_id
+            description: "Batch identifier"
+          - name: pipeline_name
+            description: "Pipeline name"
+          - name: layer
+            description: "Medallion layer (bronze, silver, gold)"
+          - name: status
+            description: "Run status (success, failed, running)"
+          - name: start_ts
+            description: "Pipeline start timestamp"
+          - name: end_ts
+            description: "Pipeline end timestamp"
+          - name: records_processed
+            description: "Number of records processed"
+          - name: records_failed
+            description: "Number of records failed"
+          - name: data_quality_score
+            description: "Overall data quality score (0-100)"
+          - name: error_message
+            description: "Error message if failed"
+
+      - name: data_quality_results
+        description: "Data quality rule execution results per batch"
+        columns:
+          - name: run_id
+            description: "Pipeline run identifier"
+          - name: batch_id
+            description: "Batch identifier"
+          - name: rule_name
+            description: "Quality rule name"
+          - name: rule_type
+            description: "Rule type (validity, completeness, uniqueness, referential)"
+          - name: layer
+            description: "Medallion layer"
+          - name: resource_type
+            description: "FHIR resource type"
+          - name: total_records
+            description: "Total records evaluated"
+          - name: passed_records
+            description: "Records passing the rule"
+          - name: failed_records
+            description: "Records failing the rule"
+          - name: quarantined_records
+            description: "Records sent to quarantine"
+          - name: quality_score
+            description: "Quality score for this rule (0-100)"
+          - name: threshold
+            description: "Quality threshold for pass/fail"
+          - name: details
+            description: "JSON details of failures"
