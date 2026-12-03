@@ -1,3 +1,10 @@
+"""
+Pytest configuration for HealthGuard tests.
+Adds project root to Python path for imports.
+"""
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Add project root to Python path
+project_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(project_root))

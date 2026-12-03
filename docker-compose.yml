@@ -7,14 +7,22 @@ networks:
 volumes:
   postgres_data:
     driver: local
+  postgres_ehr_data:
+    driver: local
   airflow_logs:
     driver: local
   lakehouse_storage:
     driver: local
+  kafka_data:
+    driver: local
+  zookeeper_data:
+    driver: local
+  debezium_data:
+    driver: local
 
 services:
   # ----------------------------------------------------------------------------
-  # 1. PostgreSQL — Airflow metadata + optional operational DB
+  # 1. PostgreSQL — Airflow metadata + Operational EHR database
   # ----------------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
@@ -28,6 +36,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./config/postgres/init_ehr_db.sql:/docker-entrypoint-initdb.d/init_ehr_db.sql
     networks:
       - healthguard-net
     healthcheck:
@@ -38,7 +47,138 @@ services:
       start_period: 10s
 
   # ----------------------------------------------------------------------------
-  # 2. Airflow 3.4.0 — Real orchestration (API server, scheduler, dag-processor, triggerer)
+  # 1b. PostgreSQL — Operational EHR Database (separate for CDC)
+  # ----------------------------------------------------------------------------
+  postgres-ehr:
+    image: postgres:16-alpine
+    container_name: healthguard-postgres-ehr
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: healthguard_ehr
+      POSTGRES_USER: ehr_user
+      POSTGRES_PASSWORD: ${POSTGRES_EHR_PASSWORD}
+      # Enable logical replication for Debezium
+      POSTGRES_INITDB_ARGS: "--wal-level=logical"
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "max_wal_senders=10"
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_ehr_data:/var/lib/postgresql/data
+      - ./config/postgres/init_ehr_schema.sql:/docker-entrypoint-initdb.d/init_ehr_schema.sql
+    networks:
+      - healthguard-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ehr_user -d healthguard_ehr"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ----------------------------------------------------------------------------
+  # 2. Zookeeper — For Kafka
+  # ----------------------------------------------------------------------------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: healthguard-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_data:/var/lib/zookeeper/log
+    networks:
+      - healthguard-net
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 | grep imok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 3. Kafka — For Debezium CDC streaming
+  # ----------------------------------------------------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: healthguard-kafka
+    restart: unless-stopped
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - healthguard-net
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 4. Debezium Connect — CDC from PostgreSQL EHR to Kafka
+  # ----------------------------------------------------------------------------
+  debezium:
+    image: debezium/connect:2.5
+    container_name: healthguard-debezium
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres-ehr:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: healthguard-cdc-group
+      CONFIG_STORAGE_TOPIC: healthguard_cdc_config
+      OFFSET_STORAGE_TOPIC: healthguard_cdc_offsets
+      STATUS_STORAGE_TOPIC: healthguard_cdc_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      INTERNAL_KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      INTERNAL_VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_LOG4J_ROOT_LOGLEVEL: INFO
+      CONNECT_LOG4J_LOGGERS: io.debezium=INFO
+    networks:
+      - healthguard-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8083/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 5. Airflow 3.4.0 — Real orchestration (API server, scheduler, dag-processor, triggerer)
   # ----------------------------------------------------------------------------
   airflow-init:
     image: apache/airflow:3.4.0
@@ -184,7 +324,33 @@ services:
         condition: service_completed_successfully
 
   # ----------------------------------------------------------------------------
-  # 3. Streamlit Dashboard (reads Gold data)
+  # 6. CDC Consumer — Consumes Debezium events and writes to Bronze layer
+  # ----------------------------------------------------------------------------
+  cdc-consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile.cdc
+    container_name: healthguard-cdc-consumer
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - KAFKA_GROUP_ID=healthguard-cdc-consumer-group
+      - KAFKA_TOPICS=healthguard_ehr.public.patients,healthguard_ehr.public.encounters,healthguard_ehr.public.conditions,healthguard_ehr.public.observations
+      - BRONZE_PATH=/data/lakehouse/bronze
+      - PYTHONPATH=/app
+    volumes:
+      - lakehouse_storage:/data/lakehouse
+      - ./src:/app/src
+      - ./config:/app/config
+      - ./scripts:/app/scripts
+    networks:
+      - healthguard-net
+
+  # ----------------------------------------------------------------------------
+  # 7. Streamlit Dashboard (reads Gold data)
   # ----------------------------------------------------------------------------
   dashboard:
     build: .
