@@ -24,6 +24,7 @@ class ClinicalEventType(str, Enum):
 
 def generate_deterministic_event_id(
     source_system: str,
+    patient_id: str,
     encounter_id: str,
     event_type: str,
     timestamp_str: str,
@@ -32,7 +33,7 @@ def generate_deterministic_event_id(
     
     Guarantees exact reproducibility for identical event attempts.
     """
-    composite_key = f"{source_system}:{encounter_id}:{event_type}:{timestamp_str}"
+    composite_key = f"{source_system}:{patient_id}:{encounter_id}:{event_type}:{timestamp_str}"
     return str(uuid.uuid5(_HEALTHGUARD_NAMESPACE, composite_key))
 
 

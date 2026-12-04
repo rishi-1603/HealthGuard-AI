@@ -68,7 +68,7 @@ class ClinicalEventGenerator:
         reason = admit_reason or self.rng.choice(self.ADMIT_REASONS)
 
         ev_id = generate_deterministic_event_id(
-            self.source_system, encounter_id, ClinicalEventType.ADMITTED.value, ts
+            self.source_system, patient_id, encounter_id, ClinicalEventType.ADMITTED.value, ts
         )
 
         return ClinicalEvent(
@@ -106,7 +106,7 @@ class ClinicalEventGenerator:
             u = unit or "unit"
 
         ev_id = generate_deterministic_event_id(
-            self.source_system, encounter_id, f"{ClinicalEventType.OBSERVATION.value}:{code}", ts
+            self.source_system, patient_id, encounter_id, f"{ClinicalEventType.OBSERVATION.value}:{code}", ts
         )
 
         return ClinicalEvent(
@@ -143,7 +143,7 @@ class ClinicalEventGenerator:
             r = route or "Oral"
 
         ev_id = generate_deterministic_event_id(
-            self.source_system, encounter_id, f"{ClinicalEventType.MEDICATION.value}:{name}", ts
+            self.source_system, patient_id, encounter_id, f"{ClinicalEventType.MEDICATION.value}:{name}", ts
         )
 
         return ClinicalEvent(
@@ -176,7 +176,7 @@ class ClinicalEventGenerator:
         out = outcome or self.rng.choice(self.OUTCOMES)
 
         ev_id = generate_deterministic_event_id(
-            self.source_system, encounter_id, ClinicalEventType.DISCHARGED.value, ts
+            self.source_system, patient_id, encounter_id, ClinicalEventType.DISCHARGED.value, ts
         )
 
         return ClinicalEvent(
