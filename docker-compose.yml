@@ -57,7 +57,6 @@ services:
       POSTGRES_DB: healthguard_ehr
       POSTGRES_USER: ehr_user
       POSTGRES_PASSWORD: ${POSTGRES_EHR_PASSWORD}
-      # Enable logical replication for Debezium
       POSTGRES_INITDB_ARGS: "--wal-level=logical"
     command:
       - "postgres"
@@ -362,7 +361,7 @@ services:
       - PYTHONPATH=/app
     ports:
       - "8501:8501"
-    command: ["streamlit", "run", "app/dashboard/Home.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    command: ["streamlit", "run", "pipeline/data_quality/console.py", "--server.address=0.0.0.0", "--server.port=8501"]
     volumes:
       - .:/app
       - lakehouse_storage:/app/data/lakehouse

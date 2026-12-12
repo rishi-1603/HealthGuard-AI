@@ -1,0 +1,66 @@
+# HealthGuard 360 - Terraform Variables Example
+# Copy to terraform.tfvars and fill in your values
+
+# Azure Configuration
+location                    = "East US 2"
+environment                 = "prod"
+resource_group_name         = "healthguard-rg"
+storage_account_name        = "healthguardlake"  # Must be globally unique
+databricks_workspace_name   = "healthguard-databricks"
+databricks_tier             = "premium"
+
+# Network Configuration
+vnet_address_space = "10.0.0.0/16"
+
+subnet_address_spaces = {
+  "subnet-private"     = "10.0.1.0/24"
+  "subnet-databricks"  = "10.0.2.0/24"
+  "subnet-storage"     = "10.0.3.0/24"
+  "subnet-integration" = "10.0.4.0/24"
+}
+
+# Databricks Configuration
+databricks_tier             = "premium"
+databricks_admin_user       = "admin@healthguard.local"
+databricks_token            = ""  # Set via GitHub secret
+databricks_sp_object_id     = ""  # Databricks SP object ID for RBAC
+databricks_control_plane_ips = [
+  "52.168.135.0/24",
+  "52.168.136.0/24",
+  "20.44.192.0/24",
+  "20.44.193.0/24"
+]
+
+# Azure Service Principal IDs for RBAC
+databricks_sp_object_id = ""  # Databricks SP object ID
+airflow_sp_object_id    = ""  # Airflow SP object ID
+
+# Secrets (store in GitHub secrets, reference here)
+postgres_password      = ""  # PostgreSQL password
+storage_account_key    = ""  # Storage account key (from ADLS output)
+databricks_token       = ""  # Databricks PAT
+kafka_sasl_password    = ""  # Kafka SASL password
+github_username        = ""  # GitHub username
+github_token            = ""  # GitHub PAT
+
+# Customer-managed key for encryption (optional)
+customer_managed_key_id = ""  # Key Vault key ID for CMK encryption
+
+# Logging
+log_analytics_workspace_id = ""  # Will be created by Terraform
+
+# Tags
+tags = {
+  Project     = "HealthGuard-360"
+  Environment = "production"
+  Owner       = "data-engineering"
+  CostCenter  = "analytics"
+}
+
+# Databricks Control Plane IPs (for NSG rules)
+databricks_control_plane_ips = [
+  "52.168.135.0/24",
+  "52.168.136.0/24",
+  "20.44.192.0/24",
+  "20.44.193.0/24"
+]
